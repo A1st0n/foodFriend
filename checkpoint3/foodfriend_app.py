@@ -156,6 +156,92 @@ def creator_leaderboard(conn):
 
 
 # --------------------------------------------------------------------------
+# Modification operations (INSERT / UPDATE / DELETE)
+# Each one runs inside `with conn:` so it commits on success and rolls back
+# on any error (for example a UNIQUE or FOREIGN KEY violation).
+# --------------------------------------------------------------------------
+def submit_video(conn):
+    """6. Submit a TikTok video with its transcript. The auto_follow_creator
+    trigger makes the submitter follow the creator."""
+    uid = user_id_for(conn, ask("Your username"))
+    if uid is None:
+        print("  No such user.")
+        return
+    url = ask("TikTok URL")
+    handle = ask("Creator handle (e.g. @laeatsdaily)")
+    text = ask("Transcript text")
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO Creator(handle) VALUES (?)", (handle,))
+        cid = conn.execute("SELECT creator_id FROM Creator WHERE handle = ?", (handle,)).fetchone()[0]
+        vid = conn.execute("INSERT INTO Video(tiktok_url, creator_id, submitted_by) VALUES (?, ?, ?)",
+                           (url, cid, uid)).lastrowid
+        tid = conn.execute("INSERT INTO Transcript(video_id, text) VALUES (?, ?)", (vid, text)).lastrowid
+    print(f"  Added video {vid} with transcript {tid}. You now follow {handle}.")
+
+
+def tag_mention(conn):
+    """7. Record that a transcript mentions a restaurant."""
+    tid = ask("Transcript id", int)
+    rid = ask("Restaurant id", int)
+    snippet = ask("Snippet from the transcript")
+    conf = ask("Confidence 0-1", confidence)
+    with conn:
+        conn.execute("INSERT INTO Mentions(transcript_id, restaurant_id, snippet, confidence) VALUES (?, ?, ?, ?)",
+                     (tid, rid, snippet, conf))
+    print("  Mention saved.")
+
+
+def save_restaurant(conn):
+    """8. Save a restaurant to a user's list, or update the note if it is already saved."""
+    uid = user_id_for(conn, ask("Username"))
+    if uid is None:
+        print("  No such user.")
+        return
+    rid = ask("Restaurant id", int)
+    note = ask("Note", optional=True)
+    with conn:
+        conn.execute("""
+            INSERT INTO SavedRestaurant(user_id, restaurant_id, note) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, restaurant_id) DO UPDATE SET note = excluded.note""",
+                     (uid, rid, note))
+    print("  Saved.")
+
+
+def update_restaurant(conn):
+    """9. Update a restaurant's phone number and/or coordinates."""
+    rid = ask("Restaurant id", int)
+    phone = ask("New phone", optional=True)
+    lat = ask("New latitude", float, optional=True)
+    lon = ask("New longitude", float, optional=True)
+    with conn:
+        n = conn.execute("""
+            UPDATE Restaurant
+            SET phone = coalesce(?, phone), latitude = coalesce(?, latitude), longitude = coalesce(?, longitude)
+            WHERE restaurant_id = ?""", (phone, lat, lon, rid)).rowcount
+    print("  Updated." if n else "  No restaurant with that id.")
+
+
+def unsave_restaurant(conn):
+    """10. Remove a restaurant from a user's saved list."""
+    uid = user_id_for(conn, ask("Username"))
+    if uid is None:
+        print("  No such user.")
+        return
+    rid = ask("Restaurant id", int)
+    with conn:
+        n = conn.execute("DELETE FROM SavedRestaurant WHERE user_id = ? AND restaurant_id = ?", (uid, rid)).rowcount
+    print("  Removed." if n else "  That restaurant was not on the list.")
+
+
+def delete_video(conn):
+    """11. Delete a video. ON DELETE CASCADE removes its transcript and mentions."""
+    vid = ask("Video id", int)
+    with conn:
+        n = conn.execute("DELETE FROM Video WHERE video_id = ?", (vid,)).rowcount
+    print("  Deleted video, transcript and mentions." if n else "  No video with that id.")
+
+
+# --------------------------------------------------------------------------
 # Menu
 # --------------------------------------------------------------------------
 MENU = [
@@ -164,6 +250,12 @@ MENU = [
     ("Trending restaurants (top N)", trending),
     ("My saved list", my_list),
     ("Creator leaderboard", creator_leaderboard),
+    ("Submit a TikTok video + transcript", submit_video),
+    ("Tag a restaurant mention", tag_mention),
+    ("Save a restaurant / edit note", save_restaurant),
+    ("Update restaurant info", update_restaurant),
+    ("Remove from saved list", unsave_restaurant),
+    ("Delete a video", delete_video),
 ]
 
 
