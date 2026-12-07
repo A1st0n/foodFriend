@@ -72,6 +72,33 @@ sqlite3 Checkpoint2-dbase.sqlite3 < seed.sql
 
 The tables come from the relation spec in `docs/checkpoint1/`. Changes since Checkpoint 1 are listed at the top of the script
 
+## Checkpoint 3: interactive app
+
+Everything for CSE 111 Checkpoint 3 is in `checkpoint3/`
+
+| File | What it is |
+|------|------------|
+| `foodfriend_app.py` | Command-line menu app (Python 3, standard library only) |
+| `Checkpoint3-dbase.sqlite3` | The database the app uses: CP2 schema + seed + the CP3 script |
+| `Checkpoint3-script.sql` | Changes since CP2: stores the `MapPins` view and `auto_follow_creator` trigger, adds an index |
+| `Checkpoint3-slides.pptx` | Presentation draft |
+| `Checkpoint3-contributions.pdf` | Contribution breakdown (`.docx` is the editable source) |
+
+```
+cd checkpoint3
+python3 foodfriend_app.py
+```
+
+The menu has 11 options: 5 lookups (search by city/cuisine, map pins from the view, trending top N, a user's saved list, creator leaderboard with `RANK()`) and 6 changes (submit a video, which fires the auto-follow trigger; tag a mention; save or edit a note; update a restaurant; unsave; delete a video, which cascades). Every input is bound with `?` placeholders, and each change commits or rolls back as a unit.
+
+The app changes the database. To reset it:
+
+```
+cd checkpoint3
+rm Checkpoint3-dbase.sqlite3
+cat ../checkpoint2/schema.sql ../checkpoint2/seed.sql Checkpoint3-script.sql | sqlite3 Checkpoint3-dbase.sqlite3
+```
+
 ## History of Whisper
 
 | Date | Milestone |
@@ -88,3 +115,4 @@ The tables come from the relation spec in `docs/checkpoint1/`. Changes since Che
 - **2026-09-24**: Scaffolded with `npm create vite@latest --template react`. Added `@huggingface/transformers` and a single-page file-upload transcriber in `src/App.jsx`.
 - **2026-09-24**: Moved out of the `tpch` lab repo into its own repo, `foodFriend`. Added the line-by-line code walkthrough to this README.
 - **2026-11-16**: Checkpoint 2. Added the SQLite schema, sample data, database file and the SQL script in `checkpoint2/`
+- **2026-12-07**: Checkpoint 3. Added the interactive menu app, the CP3 database and script, slides draft and contributions in `checkpoint3/`
