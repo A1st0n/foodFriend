@@ -91,6 +91,18 @@ python3 foodfriend_app.py
 
 The menu has 11 options: 5 lookups (search by city/cuisine, map pins from the view, trending top N, a user's saved list, creator leaderboard with `RANK()`) and 6 changes (submit a video, which fires the auto-follow trigger; tag a mention; save or edit a note; update a restaurant; unsave; delete a video, which cascades). Every input is bound with `?` placeholders, and each change commits or rolls back as a unit.
 
+### React dashboard
+
+`checkpoint3/dashboard/` is a web version of the same 11 operations (Next.js, styled after the Patronage template). It needs Node 22.5 or newer for the built-in SQLite module.
+
+```
+cd checkpoint3/dashboard
+npm install
+npm run build && npm start
+```
+
+Then open http://localhost:3111. It uses the same `Checkpoint3-dbase.sqlite3` as the Python app.
+
 The app changes the database. To reset it:
 
 ```
