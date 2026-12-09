@@ -1,4 +1,4 @@
-// The 11 FoodFriend operations: the same SQL as foodfriend_app.py.
+// The 13 FoodFriend operations: the same SQL as foodfriend_app.py.
 // Every value the user types is bound with a ? placeholder, never pasted into SQL.
 // This file only describes the operations; the API route (app/api/op/route.js) runs them.
 
@@ -80,6 +80,81 @@ export const OPS = [
           GROUP BY cr.creator_id
           ORDER BY rank, cr.handle`,
     args: (v) => [v.city],
+  },
+  {
+    id: 'recommend', label: 'Recommended for you', kind: 'SELECT · CTE + NOT EXISTS + DENSE_RANK()',
+    what: 'Restaurants mentioned by creators the user follows that the user has not saved yet, ranked by how many of those creators mentioned each one.',
+    inputs: [['username', 'Username', 'text', false, 'e.g. alston. A user who follows nobody gets no results.']],
+    sql: `WITH me AS (
+            SELECT user_id FROM User WHERE username = ?1
+          ),
+          followed AS (
+            SELECT f.creator_id FROM Follows f JOIN me ON me.user_id = f.user_id
+          ),
+          recs AS (
+            SELECT m.restaurant_id,
+                   count(DISTINCT v.creator_id) AS followed_creators,
+                   count(*) AS mentions,
+                   max(m.confidence) AS best_confidence
+            FROM Mentions m
+            JOIN Transcript t ON t.transcript_id = m.transcript_id
+            JOIN Video v      ON v.video_id = t.video_id
+            WHERE v.creator_id IN (SELECT creator_id FROM followed)
+            GROUP BY m.restaurant_id
+          )
+          SELECT DENSE_RANK() OVER (ORDER BY recs.followed_creators DESC, recs.mentions DESC) AS rank,
+                 r.restaurant_id AS id, r.name, r.city,
+                 (SELECT group_concat(c.name, ', ') FROM Serves s JOIN Cuisine c ON c.cuisine_id = s.cuisine_id
+                  WHERE s.restaurant_id = r.restaurant_id) AS cuisines,
+                 recs.followed_creators, recs.mentions, recs.best_confidence
+          FROM recs
+          JOIN Restaurant r ON r.restaurant_id = recs.restaurant_id
+          WHERE NOT EXISTS (SELECT 1 FROM SavedRestaurant sr, me
+                            WHERE sr.user_id = me.user_id AND sr.restaurant_id = r.restaurant_id)
+          ORDER BY rank, r.name`,
+    args: (v) => [v.username],
+  },
+  {
+    id: 'cities', label: 'City summary', kind: 'SELECT · 3 CTEs + RANK() per city',
+    what: 'One row per city: restaurants, total mentions, restaurants never mentioned, and the top cuisine and top creator in that city (ties shown together).',
+    inputs: [['min', 'Minimum mentions', 'int', true, 'Hide cities with fewer mentions. Blank = show all.']],
+    sql: `WITH per_restaurant AS (
+            SELECT r.city, r.restaurant_id, count(m.transcript_id) AS mentions
+            FROM Restaurant r
+            LEFT JOIN Mentions m ON m.restaurant_id = r.restaurant_id
+            GROUP BY r.restaurant_id
+          ),
+          cuisine_rank AS (
+            SELECT r.city, c.name,
+                   RANK() OVER (PARTITION BY r.city ORDER BY count(*) DESC) AS rk
+            FROM Restaurant r
+            JOIN Serves s  ON s.restaurant_id = r.restaurant_id
+            JOIN Cuisine c ON c.cuisine_id = s.cuisine_id
+            GROUP BY r.city, c.cuisine_id
+          ),
+          creator_rank AS (
+            SELECT r.city, cr.handle,
+                   RANK() OVER (PARTITION BY r.city ORDER BY count(*) DESC) AS rk
+            FROM Mentions m
+            JOIN Transcript t ON t.transcript_id = m.transcript_id
+            JOIN Video v      ON v.video_id = t.video_id
+            JOIN Creator cr   ON cr.creator_id = v.creator_id
+            JOIN Restaurant r ON r.restaurant_id = m.restaurant_id
+            GROUP BY r.city, cr.creator_id
+          )
+          SELECT p.city,
+                 count(*) AS restaurants,
+                 sum(p.mentions) AS mentions,
+                 sum(p.mentions = 0) AS never_mentioned,
+                 (SELECT group_concat(name, ', ') FROM cuisine_rank cu
+                  WHERE cu.city = p.city AND cu.rk = 1) AS top_cuisines,
+                 (SELECT group_concat(handle, ', ') FROM creator_rank cr
+                  WHERE cr.city = p.city AND cr.rk = 1) AS top_creators
+          FROM per_restaurant p
+          GROUP BY p.city
+          HAVING sum(p.mentions) >= coalesce(?1, 0)
+          ORDER BY mentions DESC, p.city`,
+    args: (v) => [v.min],
   },
   {
     id: 'submit', label: 'Submit a video', kind: 'INSERT · trigger',
